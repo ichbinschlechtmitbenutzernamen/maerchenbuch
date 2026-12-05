@@ -39,8 +39,17 @@
     );
   }
 
+  function bookVersion() {
+    return window.BOOK_VERSION || "dev";
+  }
+
+  function withVersion(url) {
+    if (!url) return url;
+    return url + (url.indexOf("?") >= 0 ? "&" : "?") + "v=" + encodeURIComponent(bookVersion());
+  }
+
   function fetchJson(url) {
-    return fetch(url).then(function (res) {
+    return fetch(withVersion(url), { cache: "no-store" }).then(function (res) {
       if (!res.ok) throw new Error(url + " (" + res.status + ")");
       return res.json();
     });
@@ -427,10 +436,34 @@
   let debugTimer = 0;
   let titleTaps = 0;
   let titleTapAt = 0;
+  let titlePress = 0;
+  const playLog = [];
+  let playCount = 0;
+  let lastTimes = {};
+  let retryTimer = 0;
 
   function standaloneMode() {
     const media = window.matchMedia && window.matchMedia("(display-mode: standalone)").matches;
     return navigator.standalone === true || media === true;
+  }
+
+  function storyTag(page) {
+    const idx = Number(page.dataset.pageIndex);
+    if (model) {
+      for (let t = 0; t < model.taleMeta.length; t += 1) {
+        const spreads = model.taleMeta[t].spreads;
+        for (let s = 0; s < spreads.length; s += 1) {
+          if (spreads[s].imageIndex === idx) return "p" + spreads[s].page.page;
+        }
+      }
+    }
+    return "idx" + idx;
+  }
+
+  function cssBits(node) {
+    if (!node) return "—";
+    const cs = getComputedStyle(node);
+    return "d=" + cs.display + " vis=" + cs.visibility + " op=" + cs.opacity + " z=" + cs.zIndex;
   }
 
   function updateDebug() {
@@ -444,29 +477,78 @@
       return;
     }
     if (!box) {
-      box = document.createElement("pre");
+      box = document.createElement("div");
       box.id = "video-debug";
-      box.setAttribute("aria-live", "off");
       document.body.appendChild(box);
     }
     box.hidden = false;
     if (!debugTimer) debugTimer = setInterval(updateDebug, 400);
-    const page = openVideoPage();
-    const video = page && videoOf(page);
-    const src = video ? video.currentSrc || video.getAttribute("src") || video.dataset.src || "—" : "—";
-    const lines = [
-      "video: " + (page ? "yes" : "no"),
-      "src: " + src,
-      "readyState: " + (video ? video.readyState : "—"),
-      "networkState: " + (video ? video.networkState : "—"),
-      "paused: " + (video ? String(video.paused) : "—"),
-      "playError: " + ((video && video.dataset.playError) || "—"),
-      "reducedMotion: " + String(prefersStill()),
-      "orientation: " + (pageFlip && pageFlip.getOrientation ? pageFlip.getOrientation() : "—"),
-      "pageIndex: " + (pageFlip ? pageFlip.getCurrentPageIndex() : "—"),
-      "standalone: " + String(standaloneMode()),
-    ];
-    box.textContent = lines.join("\n");
+    const pages = originalPicturePages();
+    let advancing = false;
+    const lines = ["build " + bookVersion()];
+    lines.push(
+      "pageIndex " +
+        (pageFlip ? pageFlip.getCurrentPageIndex() : "—") +
+        " " +
+        (pageFlip && pageFlip.getOrientation ? pageFlip.getOrientation() : "—") +
+        " spread " +
+        (pageFlip ? currentSpreadIndex() : "—")
+    );
+    lines.push("reducedMotion " + String(prefersStill()) + " standalone " + String(standaloneMode()));
+    lines.push("plays " + playCount);
+    if (!pages.length) lines.push("videos: none yet");
+    pages.forEach(function (page) {
+      const video = videoOf(page);
+      const img = page.querySelector("img.poster");
+      const tag = storyTag(page);
+      const time = video ? video.currentTime : 0;
+      const prev = lastTimes[tag];
+      if (video && !video.paused && typeof prev === "number" && time > prev + 0.01) advancing = true;
+      lastTimes[tag] = time;
+      const here = videosInVisibleSpread().indexOf(page) !== -1 ? "*" : "";
+      lines.push(
+        here +
+          tag +
+          " idx" +
+          page.dataset.pageIndex +
+          " t=" +
+          (video ? time.toFixed(2) : "—") +
+          " paused=" +
+          (video ? String(video.paused) : "—") +
+          " rs=" +
+          (video ? video.readyState : "—") +
+          " ns=" +
+          (video ? video.networkState : "—")
+      );
+      lines.push("  src " + (video && (video.currentSrc || video.dataset.src) ? (video.currentSrc || video.dataset.src).split("/").slice(-1)[0] : "—"));
+      lines.push("  err " + ((video && video.dataset.playError) || "—"));
+      const box = video ? video.getBoundingClientRect() : null;
+      lines.push(
+        "  video " +
+          cssBits(video) +
+          " parent=" +
+          (video && video.parentElement ? video.parentElement.id || video.parentElement.className : "—") +
+          " box=" +
+          (box ? Math.round(box.width) + "x" + Math.round(box.height) : "—")
+      );
+      lines.push("  img " + cssBits(img));
+    });
+    if (playLog.length) lines.push(playLog.join("\n"));
+    box.textContent = "";
+    const dot = document.createElement("span");
+    dot.className = "dot" + (advancing ? " is-on" : "");
+    box.appendChild(dot);
+    box.appendChild(document.createTextNode(lines.join("\n")));
+  }
+
+  function recordPlay(video, phase, detail) {
+    playCount += 1;
+    const name = video && video.dataset.src ? video.dataset.src.split("/").slice(-1)[0] : "?";
+    const line = "#" + playCount + " " + phase + " " + name + " " + detail;
+    playLog.push(line);
+    if (playLog.length > 8) playLog.shift();
+    if (video) video.dataset.playError = phase === "resolved" ? "" : detail;
+    updateDebug();
   }
 
   function noteTitleTap(event) {
@@ -505,8 +587,10 @@
   function videoOf(page) {
     const inside = page.querySelector("video.page-video");
     if (inside) return inside;
-    const parked = gestureSlot().querySelector("video.page-video");
-    if (parked && parked._home === page) return parked;
+    const outside = document.querySelectorAll("#live-video video.page-video, #video-gesture-slot video.page-video");
+    for (let i = 0; i < outside.length; i += 1) {
+      if (outside[i]._home === page) return outside[i];
+    }
     return null;
   }
 
@@ -516,11 +600,13 @@
   }
 
   function suspendVideos() {
+    hideLive();
     originalPicturePages().forEach(function (page) {
       page.classList.add("is-suspended");
       page.classList.remove("is-playing");
       const video = videoOf(page);
       if (!video) return;
+      unpark(video);
       video.autoplay = false;
       video.removeAttribute("autoplay");
       if (!video.paused) video.pause();
@@ -538,8 +624,10 @@
   }
 
   function ensureVideoSrc(video) {
-    const src = video.dataset.src;
-    if (!src || video.dataset.loaded === src) return;
+    const raw = video.dataset.src;
+    if (!raw) return;
+    const src = withVersion(raw);
+    if (video.dataset.loaded === src) return;
     primeVideo(video);
     // Assigning src starts the load. An extra load() aborts a play()
     // that WebKit has only just accepted.
@@ -583,9 +671,58 @@
   }
 
   function openVideoPage() {
-    const here = currentSpreadIndex();
-    if (here == null) return null;
-    return videoPageBySpread(here);
+    const found = videosInVisibleSpread();
+    return found.length ? found[0] : null;
+  }
+
+  function videosInVisibleSpread() {
+    if (!pageFlip) return [];
+    const idx = pageFlip.getCurrentPageIndex();
+    const orient = pageFlip.getOrientation ? pageFlip.getOrientation() : "landscape";
+    const ids = orient === "portrait" ? [idx] : [idx, idx + 1];
+    const byIndex = originalPicturePages().filter(function (page) {
+      return ids.indexOf(Number(page.dataset.pageIndex)) !== -1;
+    });
+    if (byIndex.length) return byIndex;
+    return originalPicturePages().filter(pageIsOnScreen);
+  }
+
+  function liveLayer() {
+    let layer = document.getElementById("live-video");
+    if (layer) return layer;
+    layer = document.createElement("div");
+    layer.id = "live-video";
+    layer.hidden = true;
+    layer.setAttribute("aria-hidden", "true");
+    document.body.appendChild(layer);
+    return layer;
+  }
+
+  function hideLive() {
+    const layer = document.getElementById("live-video");
+    if (layer) layer.hidden = true;
+  }
+
+  function showLive(page) {
+    const video = videoOf(page);
+    if (!video) return false;
+    const img = page.querySelector("img.poster");
+    const rect = (img || page).getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return false;
+    const layer = liveLayer();
+    if (video.parentNode !== layer) {
+      if (!video._home) {
+        video._home = page;
+        video._next = video.nextSibling;
+      }
+      layer.appendChild(video);
+    }
+    layer.hidden = false;
+    layer.style.left = rect.left + "px";
+    layer.style.top = rect.top + "px";
+    layer.style.width = rect.width + "px";
+    layer.style.height = rect.height + "px";
+    return true;
   }
 
   function incomingVideoPage() {
@@ -605,110 +742,106 @@
     return box.width > 2 && box.height > 2 && getComputedStyle(page).display !== "none";
   }
 
-  function notePlayError(video, error) {
-    if (!video) return;
-    video.dataset.playError = error ? error.name + ": " + (error.message || "") : "";
-    updateDebug();
-  }
-
-  function watchPlay(attempt, page, video) {
+  function playOne(page, reason) {
+    const video = videoOf(page);
+    if (!video || prefersStill()) return;
+    ensureVideoSrc(video);
+    primeVideo(video);
+    page.classList.remove("is-suspended");
+    if (pageFlip && pageFlip.getState() !== "read") {
+      page.classList.add("is-suspended");
+      recordPlay(video, "skip", reason + " " + pageFlip.getState());
+      return;
+    }
+    // Play in the page. Reparenting and play() in the same turn freezes
+    // the WebKit clock; the live layer is only used by the stuck-clock retry.
+    video.muted = true;
+    video.defaultMuted = true;
+    video.playsInline = true;
+    video.autoplay = true;
+    video.setAttribute("autoplay", "");
+    recordPlay(video, "call", reason);
+    const token = (video._playToken = (video._playToken || 0) + 1);
+    let attempt;
+    try {
+      attempt = video.play();
+    } catch (error) {
+      recordPlay(video, "rejected", reason + " " + error.name + ": " + (error.message || ""));
+      return;
+    }
     if (!attempt || !attempt.then) {
+      recordPlay(video, "resolved", reason + " sync");
       page.classList.add("is-playing");
-      setGestureTarget(page, false);
-      notePlayError(video, null);
       return;
     }
     attempt
       .then(function () {
-        const still =
-          pageFlip &&
-          pageFlip.getState() === "read" &&
-          document.body.classList.contains("book-open") &&
-          openVideoPage() === page &&
-          !prefersStill();
-        if (!still) {
+        if (video._playToken !== token) return;
+        recordPlay(video, "resolved", reason + " t=" + video.currentTime.toFixed(2));
+        const stillHere = videosInVisibleSpread().indexOf(page) !== -1 && pageFlip && pageFlip.getState() === "read";
+        if (!stillHere || prefersStill()) {
           if (pageFlip && pageFlip.getState() !== "read") video.pause();
           page.classList.remove("is-playing");
           return;
         }
         page.classList.add("is-playing");
         setGestureTarget(page, false);
-        notePlayError(video, null);
-        // A clip buffered while its page was display:none can report
-        // paused === false with a frozen clock until it is nudged.
-        requestAnimationFrame(function () {
-          if (video.currentTime === 0 && !video.paused && pageIsOnScreen(page)) {
-            try {
-              video.currentTime = 0.01;
-            } catch (e) {
-              /* not seekable yet */
-            }
-          }
-        });
       })
       .catch(function (error) {
-        notePlayError(video, error);
-        const name = error && error.name;
-        if (name === "AbortError" && video.dataset.retried !== "1") {
-          video.dataset.retried = "1";
-          const retry = function () {
-            video.removeEventListener("canplay", retry);
-            if (openVideoPage() === page && pageFlip && pageFlip.getState() === "read") {
-              startPlayback(page, false);
-            }
-          };
-          video.addEventListener("canplay", retry);
-          return;
-        }
+        if (video._playToken !== token) return;
+        recordPlay(video, "rejected", reason + " " + (error.name || "Error") + ": " + (error.message || ""));
         page.classList.remove("is-playing");
-        page.classList.add("is-suspended");
-        if (!prefersStill() && name === "NotAllowedError") setGestureTarget(page, true);
+        if (error && error.name === "NotAllowedError") setGestureTarget(page, true);
       });
   }
 
-  function startPlayback(page, fromGesture) {
-    const video = videoOf(page);
-    if (!video || prefersStill()) return;
-    ensureVideoSrc(video);
-    primeVideo(video);
-    page.classList.remove("is-suspended");
-    const hidden = !pageIsOnScreen(page);
-    if (hidden && fromGesture) {
-      // The spread we are turning to is still display:none, and WebKit
-      // rejects play() there. Park the element in a real 8px box for the
-      // call, without touching StPageFlip's page styles.
-      video._home = page;
-      video._next = video.nextSibling;
-      gestureSlot().appendChild(video);
-    }
-    video.autoplay = true;
-    video.setAttribute("autoplay", "");
-    const attempt = video.play();
-    watchPlay(attempt, page, video);
-    if (fromGesture && pageFlip && pageFlip.getState() !== "read") {
-      requestAnimationFrame(function () {
-        unpark(video);
-        if (!pageFlip || pageFlip.getState() === "read") return;
-        video.pause();
-        page.classList.add("is-suspended");
-        page.classList.remove("is-playing");
+  function playVisible(reason) {
+    if (!pageFlip || prefersStill()) return;
+    if (!document.body.classList.contains("book-open")) return;
+    if (pageFlip.getState() !== "read") return;
+    videosInVisibleSpread().forEach(function (page) {
+      playOne(page, reason);
+    });
+    armRetry();
+    updateDebug();
+  }
+
+  function armRetry() {
+    clearTimeout(retryTimer);
+    if (!pageFlip) return;
+    const idx = pageFlip.getCurrentPageIndex();
+    retryTimer = setTimeout(function () {
+      if (!pageFlip || pageFlip.getCurrentPageIndex() !== idx) return;
+      if (pageFlip.getState() !== "read") return;
+      videosInVisibleSpread().forEach(function (page) {
+        const video = videoOf(page);
+        if (!video) return;
+        const stuck = !video.paused && video.currentTime < 0.05;
+        if (video.paused) playOne(page, "retry-500");
+        else if (stuck) {
+          video.pause();
+          if (showLive(page)) {
+            requestAnimationFrame(function () {
+              playOne(page, "retry-live");
+            });
+          } else playOne(page, "retry-500");
+        }
       });
-    } else {
-      unpark(video);
-    }
+    }, 500);
   }
 
   function gesturePlayIncoming() {
     if (!pageFlip || prefersStill() || !document.body.classList.contains("book-open")) return;
-    const state = pageFlip.getState();
-    const page = state === "read" ? openVideoPage() : incomingVideoPage() || openVideoPage();
-    if (page) startPlayback(page, true);
+    if (pageFlip.getState() === "read") {
+      playVisible("gesture");
+      return;
+    }
+    const page = incomingVideoPage();
+    if (page) playOne(page, "gesture-incoming");
   }
 
   function settleVideos() {
     if (!pageFlip) return;
-    const state = pageFlip.getState();
-    const coverOpen = document.body.classList.contains("book-open");
     const here = currentSpreadIndex();
     originalPicturePages().forEach(function (page) {
       const video = videoOf(page);
@@ -718,27 +851,18 @@
       const keep = !prefersStill() && (ahead === 0 || ahead === 1);
       if (keep) ensureVideoSrc(video);
       else releaseVideo(video);
-      const shouldPlay = state === "read" && coverOpen && ahead === 0 && !prefersStill();
-      if (!shouldPlay) {
-        page.classList.add("is-suspended");
-        page.classList.remove("is-playing");
-        video.autoplay = false;
-        video.removeAttribute("autoplay");
-        if (!video.paused) video.pause();
-        return;
-      }
-      if (!video.paused && page.classList.contains("is-playing") && !page.classList.contains("is-suspended")) {
-        return;
-      }
-      video.dataset.retried = "";
-      startPlayback(page, false);
     });
-    updateDebug();
+    if (pageFlip.getState() !== "read") {
+      hideLive();
+      updateDebug();
+      return;
+    }
+    playVisible("settle");
   }
 
   function playFromGesture(page) {
     if (!page) return;
-    startPlayback(page, true);
+    playOne(page, "tap-picture");
   }
 
   function goTo(index) {
@@ -847,17 +971,29 @@
         return;
       }
       const button = event.target.closest("button[data-goto]");
-      if (!button) return;
-      event.preventDefault();
-      event.stopPropagation();
-      goTo(button.getAttribute("data-goto"));
+      if (button) {
+        event.preventDefault();
+        event.stopPropagation();
+        goTo(button.getAttribute("data-goto"));
+        return;
+      }
+      if (!pageFlip || !document.body.classList.contains("book-open")) return;
+      if (pageFlip.getState() !== "read") return;
+      const rect = bookEl.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      const edge = rect.width * 0.12;
+      if (x > edge && x < rect.width - edge) return;
+      const corner = event.clientY > rect.top + rect.height / 2 ? "bottom" : "top";
+      if (x <= edge) {
+        if (pageFlip.getCurrentPageIndex() <= 0) closeCover();
+        else pageFlip.flipPrev(corner);
+      } else pageFlip.flipNext(corner);
     });
 
     let touchStart = null;
     bookEl.addEventListener(
       "touchstart",
       function (event) {
-        if (!event.target.closest(".video-hit")) suspendVideos();
         if (event.target.closest("button")) {
           touchStart = null;
           return;
@@ -884,8 +1020,11 @@
         if (!tap || !pageFlip) return;
         const rect = bookEl.getBoundingClientRect();
         const localX = start.x - rect.left;
+        const edge = rect.width * 0.12;
         const corner = start.y > rect.top + rect.height / 2 ? "bottom" : "top";
-        if (localX < rect.width / 2) {
+        if (localX > edge && localX < rect.width - edge) return;
+        event.stopPropagation();
+        if (localX <= edge) {
           if (pageFlip.getCurrentPageIndex() <= 0) closeCover();
           else pageFlip.flipPrev(corner);
         } else {
@@ -905,7 +1044,6 @@
     let pointerStart = null;
     bookEl.addEventListener("pointerdown", function (event) {
       pointerStart = { x: event.clientX, y: event.clientY };
-      if (!event.target.closest(".video-hit")) suspendVideos();
     });
     bookEl.addEventListener("pointerup", function (event) {
       if (!pointerStart || event.target.closest("button")) {
@@ -959,7 +1097,17 @@
     });
   }
 
+  function fitVisualViewport() {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    document.body.style.top = vv.offsetTop + "px";
+    document.body.style.left = vv.offsetLeft + "px";
+    document.body.style.width = vv.width + "px";
+    document.body.style.height = vv.height + "px";
+  }
+
   function syncBookSize() {
+    fitVisualViewport();
     if (!pageFlip) return;
     const ui = pageFlip.getUI();
     const block = ui.getDistElement();
@@ -971,6 +1119,9 @@
     settings.height = height;
     pageFlip.getRender().update();
     scheduleFit();
+    const live = openVideoPage();
+    const liveVideo = live && videoOf(live);
+    if (liveVideo && liveVideo.parentElement === liveLayer()) showLive(live);
   }
 
   function initFlip(built) {
@@ -1000,7 +1151,7 @@
       clickEventForward: true,
       useMouseEvents: true,
       showPageCorners: false,
-      disableFlipByClick: false,
+      disableFlipByClick: true,
       startZIndex: 4,
       startPage: 0,
     });
@@ -1014,11 +1165,25 @@
     pageFlip.on("flip", function (event) {
       scheduleFit();
       announce(event.data);
-      if (pageFlip.getState() === "read") settleVideos();
+      updateDebug();
+      // getState() is still "flipping" inside this event: the library
+      // assigns the new state only after changeState listeners return,
+      // and the page index updates before that assignment. Wait a frame.
+      requestAnimationFrame(function () {
+        if (!pageFlip || pageFlip.getState() !== "read") return;
+        settleVideos();
+        armRetry();
+      });
     });
     pageFlip.on("changeState", function (event) {
-      if (event.data === "read") settleVideos();
-      else suspendVideos();
+      updateDebug();
+      if (event.data === "read") {
+        requestAnimationFrame(function () {
+          if (!pageFlip || pageFlip.getState() !== "read") return;
+          settleVideos();
+          armRetry();
+        });
+      } else suspendVideos();
     });
     if (motionQuery.addEventListener) {
       motionQuery.addEventListener("change", settleVideos);
@@ -1028,6 +1193,7 @@
     scheduleFit();
     setTimeout(scheduleFit, 60);
     announce(0);
+    settleVideos();
     updateDebug();
 
     window.maerchenbuch = {
@@ -1107,13 +1273,48 @@
 
   bindKeys();
   document.addEventListener("pointerup", noteTitleTap);
+  document.addEventListener("pointerdown", function (event) {
+    const title = event.target.closest && event.target.closest("#cover-title, .front-title");
+    clearTimeout(titlePress);
+    if (!title) return;
+    titlePress = setTimeout(function () {
+      titlePress = 0;
+      debugOn = !debugOn;
+      updateDebug();
+    }, 650);
+  });
+  document.addEventListener("pointerup", function () {
+    clearTimeout(titlePress);
+  });
+  document.addEventListener("pointercancel", function () {
+    clearTimeout(titlePress);
+  });
+  document.addEventListener(
+    "touchend",
+    function () {
+      playVisible("touchend");
+    },
+    true
+  );
 
   function start() {
+    fitVisualViewport();
     if (window.innerWidth <= window.innerHeight) return;
     if (start.promise) return;
     start.promise = boot().catch(function (error) {
       start.promise = null;
       showError(error);
+    });
+  }
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", function () {
+      fitVisualViewport();
+      if (pageFlip) syncBookSize();
+    });
+    window.visualViewport.addEventListener("scroll", function () {
+      fitVisualViewport();
+      if (pageFlip) syncBookSize();
     });
   }
 
