@@ -7,7 +7,9 @@
       "text": "Es war einmal, in einem kleinen Schloss am Rande eines großen Waldes, eine Prinzessin namens Frieda. Sie war fünf Jahre alt, hatte braune Augen und braune Haare, die Mama ihr jeden Morgen zu einem langen Pferdeschwanz flocht. Abends schaute Frieda am liebsten aus ihrem Fenster und zählte die Sterne. „Eins, zwei, drei …“, flüsterte sie. Doch in dieser Nacht sah sie etwas Seltsames: Ein kleiner Stern wackelte, flackerte und fiel mit einem leisen Klingeln vom Himmel, mitten in Opa Manfreds Garten.",
       "image_description": "Frieda im Nachthemd am Fenster, eine Sternschnuppe über dem Garten.",
       "initial": "E",
-      "image": "page-01.jpg"
+      "image": "page-01.jpg",
+      "video": "videos/page-01.mp4",
+      "poster": "videos/page-01-poster.jpg"
     },
     {
       "page": 2,
@@ -28,7 +30,9 @@
       "text": "Oma Kerstin stand in der Schlossküche, und es duftete nach Zimt. Als sie den kleinen Stern sah, legte sie ihn sofort in einen Korb mit ihrer weichsten Wolldecke. Dann kochte sie einen Becher Honigtee mit einem Hauch Lavendel. „Das hat noch jedem geholfen“, sagte sie und zwinkerte. Vorsichtig träufelte Frieda ein paar Tropfen auf den Stern. Und siehe da: Er hörte auf zu zittern und begann ganz sanft, golden zu schimmern.",
       "image_description": "Gemütliche Schlossküche, Oma mit Teebecher, der Stern glimmt im Körbchen.",
       "initial": "O",
-      "image": "page-04.jpg"
+      "image": "page-04.jpg",
+      "video": "videos/page-04.mp4",
+      "poster": "videos/page-04-poster.jpg"
     },
     {
       "page": 5,
@@ -42,7 +46,9 @@
       "text": "Als die Sonne unterging, stiegen alle auf den Hügel hinter dem Schloss. Der Wind wehte frisch. Frieda setzte den Stern in ein kleines Körbchen am Drachen. „Halt dich gut fest“, flüsterte sie. Papa ließ die Schnur los, und der Drachen stieg hinauf, höher und höher. Doch der Stern wurde wieder blasser und blasser. Kurz vor den Wolken schwebte der Drachen langsam wieder herab. Der kleine Stern war noch zu schwach, um oben zu bleiben.",
       "image_description": "Abendrot über dem Hügel, der Drachen hoch am Himmel.",
       "initial": "A",
-      "image": "page-06.jpg"
+      "image": "page-06.jpg",
+      "video": "videos/page-06.mp4",
+      "poster": "videos/page-06-poster.jpg"
     },
     {
       "page": 7,
@@ -56,7 +62,9 @@
       "text": "Und so stellten sich alle im Kreis auf: Opa Manfred und Oma Kerstin, Papa Mario und Mama Corinna, Henry und Ida, und in der Mitte Frieda mit dem kleinen Stern. Mama stimmte das Schlaflied an, das Frieda jeden Abend hörte, und leise sangen alle mit. Mit jeder Zeile leuchtete der Stern ein bisschen heller: erst wie eine Kerze, dann wie eine Laterne und schließlich wie ein kleiner Mond.",
       "image_description": "Alle sieben im Kreis auf dem Hügel, der Stern strahlt in der Mitte.",
       "initial": "U",
-      "image": "page-08.jpg"
+      "image": "page-08.jpg",
+      "video": "videos/page-08.mp4",
+      "poster": "videos/page-08-poster.jpg"
     },
     {
       "page": 9,
@@ -72,7 +80,9 @@
       "text": "An diesem Abend kuschelte sich Frieda müde und glücklich in ihr Bett. Mama gab ihr einen Kuss, und Papa deckte sie zu. Durch das Fenster sah Frieda ihren kleinen Stern, genau über dem Schloss. Er blinkte zweimal, als wollte er sagen: „Gute Nacht, Frieda.“ Frieda lächelte, gähnte ganz groß und flüsterte: „Gute Nacht, kleiner Stern.“ Und dann schlief sie ein. Und wenn du heute Nacht aus dem Fenster schaust, siehst du ihn vielleicht auch.",
       "image_description": "Frieda schläft im Himmelbett, durch das Fenster funkelt ihr Stern.",
       "initial": "A",
-      "image": "page-10.jpg"
+      "image": "page-10.jpg",
+      "video": "videos/page-10.mp4",
+      "poster": "videos/page-10-poster.jpg"
     }
   ]
 }
