@@ -411,6 +411,29 @@ body.book-open .page-stack {
   display: none !important;
 }
 
+#live-video {
+  position: fixed;
+  z-index: 30;
+  overflow: hidden;
+  pointer-events: none;
+  background: transparent;
+}
+
+#live-video[hidden] {
+  display: none !important;
+}
+
+#live-video video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center center;
+  display: block;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: none;
+}
+
 #video-gesture-slot {
   position: fixed;
   left: 0;
@@ -436,13 +459,29 @@ body.book-open .page-stack {
   z-index: 80;
   margin: 0;
   padding: 6px 8px;
-  max-width: min(420px, 70vw);
+  max-width: min(460px, 92vw);
+  max-height: 42vh;
+  overflow: auto;
   background: rgba(12, 8, 6, 0.9);
   color: #f6e7c8;
-  font: 11px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font: 10px/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   white-space: pre-wrap;
-  pointer-events: none;
+  pointer-events: auto;
   border-radius: 6px;
+}
+
+#video-debug .dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin: 0 6px 0 0;
+  border-radius: 50%;
+  background: #6a6258;
+  vertical-align: middle;
+}
+
+#video-debug .dot.is-on {
+  background: #3dcc6a;
 }
 
 #video-debug[hidden] {
