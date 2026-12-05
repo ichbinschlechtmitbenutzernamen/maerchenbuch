@@ -215,11 +215,49 @@
 
   function makePicturePage(tale, spread) {
     const page = el("div", { class: "page picture-page", "data-density": "soft" });
+    page._bookOriginal = true;
+    page.dataset.pageIndex = String(spread.imageIndex);
+    const stillName = spread.page.poster || spread.page.image;
     const img = document.createElement("img");
+    img.className = "poster";
     img.alt = spread.page.image_description || "";
     img.draggable = false;
-    img.src = taleFile(tale.folder, spread.page.image);
+    img.src = taleFile(tale.folder, stillName);
+    img.addEventListener("error", function () {
+      const fallback = taleFile(tale.folder, spread.page.image);
+      if (img.getAttribute("src") !== fallback) img.src = fallback;
+    });
     page.append(img);
+    if (spread.page.video) {
+      const video = document.createElement("video");
+      video.className = "page-video";
+      video.muted = true;
+      video.defaultMuted = true;
+      video.playsInline = true;
+      video.loop = true;
+      video.controls = false;
+      video.preload = "none";
+      video.autoplay = false;
+      video.disablePictureInPicture = true;
+      video.setAttribute("muted", "");
+      video.setAttribute("playsinline", "");
+      video.setAttribute("webkit-playsinline", "");
+      video.setAttribute("preload", "none");
+      video.setAttribute("disablepictureinpicture", "");
+      video.setAttribute("disableremoteplayback", "");
+      video.setAttribute("controlslist", "nodownload nofullscreen noremoteplayback");
+      video.setAttribute("aria-hidden", "true");
+      video.tabIndex = -1;
+      video.dataset.src = taleFile(tale.folder, spread.page.video);
+      const hit = el("button", {
+        class: "video-hit",
+        type: "button",
+        "aria-label": "Bild bewegen",
+      });
+      hit.hidden = true;
+      page.classList.add("has-video");
+      page.append(video, hit);
+    }
     return page;
   }
 
@@ -382,16 +420,132 @@
     }
   }
 
+  const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  function prefersStill() {
+    return motionQuery.matches;
+  }
+
+  function originalPicturePages() {
+    return Array.prototype.filter.call(document.querySelectorAll(".picture-page"), function (page) {
+      return page._bookOriginal && page.classList.contains("has-video");
+    });
+  }
+
+  function videoOf(page) {
+    return page.querySelector("video");
+  }
+
+  function suspendVideos() {
+    originalPicturePages().forEach(function (page) {
+      page.classList.remove("is-playing");
+      const video = videoOf(page);
+      if (video && !video.paused) video.pause();
+    });
+  }
+
+  function ensureVideoSrc(video) {
+    const src = video.dataset.src;
+    if (!src || video.dataset.loaded === src) return;
+    video.preload = "auto";
+    video.src = src;
+    video.dataset.loaded = src;
+    video.load();
+  }
+
+  function setGestureTarget(page, on) {
+    const hit = page.querySelector(".video-hit");
+    if (!hit) return;
+    hit.hidden = !on;
+    page.classList.toggle("needs-gesture", on);
+  }
+
+  function currentSpreadIndex() {
+    if (!pageFlip) return null;
+    return Math.floor(pageFlip.getCurrentPageIndex() / 2);
+  }
+
+  function settleVideos() {
+    if (!pageFlip) return;
+    const state = pageFlip.getState();
+    const coverOpen = document.body.classList.contains("book-open");
+    const here = currentSpreadIndex();
+    originalPicturePages().forEach(function (page) {
+      const video = videoOf(page);
+      if (!video) return;
+      const spreadIdx = Math.floor(Number(page.dataset.pageIndex) / 2);
+      const distance = here == null ? 99 : Math.abs(spreadIdx - here);
+      const canLoad = !prefersStill() && distance <= 1;
+      if (canLoad) ensureVideoSrc(video);
+      const shouldPlay = state === "read" && coverOpen && distance === 0 && !prefersStill();
+      if (!shouldPlay) {
+        page.classList.remove("is-playing");
+        if (!video.paused) video.pause();
+        return;
+      }
+      video.muted = true;
+      video.defaultMuted = true;
+      video.playsInline = true;
+      const attempt = video.play();
+      if (!attempt || !attempt.then) {
+        page.classList.add("is-playing");
+        setGestureTarget(page, false);
+        return;
+      }
+      attempt
+        .then(function () {
+          const stillHere =
+            pageFlip &&
+            pageFlip.getState() === "read" &&
+            document.body.classList.contains("book-open") &&
+            Math.floor(Number(page.dataset.pageIndex) / 2) === currentSpreadIndex();
+          if (!stillHere || prefersStill()) {
+            video.pause();
+            page.classList.remove("is-playing");
+            return;
+          }
+          page.classList.add("is-playing");
+          setGestureTarget(page, false);
+        })
+        .catch(function () {
+          page.classList.remove("is-playing");
+          if (!prefersStill()) setGestureTarget(page, true);
+        });
+    });
+  }
+
+  function playFromGesture(page) {
+    const video = videoOf(page);
+    if (!video || prefersStill()) return;
+    ensureVideoSrc(video);
+    video.muted = true;
+    video.playsInline = true;
+    const attempt = video.play();
+    if (!attempt || !attempt.then) return;
+    attempt
+      .then(function () {
+        page.classList.add("is-playing");
+        setGestureTarget(page, false);
+      })
+      .catch(function () {
+        setGestureTarget(page, true);
+      });
+  }
+
   function goTo(index) {
     if (!pageFlip) return;
     const target = Number(index);
     if (!Number.isFinite(target)) return;
+    suspendVideos();
     const collection = pageFlip.getPageCollection();
     const currentSpread = collection.getCurrentSpreadIndex();
     const nextSpread = collection.getSpreadIndexByPage(target);
     if (nextSpread == null) return;
     if (Math.abs(nextSpread - currentSpread) <= 1) pageFlip.flip(target, "bottom");
-    else pageFlip.turnToPage(target);
+    else {
+      pageFlip.turnToPage(target);
+      settleVideos();
+    }
   }
 
   const cover = document.getElementById("cover");
@@ -419,6 +573,7 @@
   function closeCover() {
     if (!cover) return;
     if (cover.dataset.state !== "open" && cover.dataset.state !== "opening") return;
+    suspendVideos();
     if (pageFlip && pageFlip.getCurrentPageIndex() > 0) pageFlip.turnToPage(0);
     cover.classList.remove("is-away");
     cover.dataset.state = "closing";
@@ -476,6 +631,14 @@
 
   function bindBookGestures(bookEl) {
     bookEl.addEventListener("click", function (event) {
+      const hit = event.target.closest(".video-hit");
+      if (hit) {
+        event.preventDefault();
+        event.stopPropagation();
+        const picture = hit.closest(".picture-page");
+        if (picture) playFromGesture(picture);
+        return;
+      }
       const button = event.target.closest("button[data-goto]");
       if (!button) return;
       event.preventDefault();
@@ -487,6 +650,7 @@
     bookEl.addEventListener(
       "touchstart",
       function (event) {
+        if (!event.target.closest(".video-hit")) suspendVideos();
         if (event.target.closest("button")) {
           touchStart = null;
           return;
@@ -527,6 +691,7 @@
     let pointerStart = null;
     bookEl.addEventListener("pointerdown", function (event) {
       pointerStart = { x: event.clientX, y: event.clientY };
+      if (!event.target.closest(".video-hit")) suspendVideos();
     });
     bookEl.addEventListener("pointerup", function (event) {
       if (!pointerStart || event.target.closest("button")) {
@@ -565,9 +730,11 @@
       if (!pageFlip) return;
       if (next) {
         event.preventDefault();
+        suspendVideos();
         pageFlip.flipNext("bottom");
       } else if (prev) {
         event.preventDefault();
+        suspendVideos();
         if (pageFlip.getCurrentPageIndex() <= 0) closeCover();
         else pageFlip.flipPrev("bottom");
       }
@@ -629,7 +796,15 @@
     pageFlip.on("flip", function (event) {
       scheduleFit();
       announce(event.data);
+      if (pageFlip.getState() === "read") settleVideos();
     });
+    pageFlip.on("changeState", function (event) {
+      if (event.data === "read") settleVideos();
+      else suspendVideos();
+    });
+    if (motionQuery.addEventListener) {
+      motionQuery.addEventListener("change", settleVideos);
+    }
 
     bindBookGestures(bookEl);
     scheduleFit();

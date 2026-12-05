@@ -66,6 +66,27 @@ Mehr ist nicht nötig. Kein Build, keine weitere Liste im Code.
 
 Jede Seite ist eine **Doppelseite**: links der Text, rechts das Bild. Der erste Buchstabe des Textes wird durch `initials/{BUCHSTABE}.jpg` ersetzt und fließt als Drop Cap in den Absatz. Fehlt die Datei, erscheint ein schlichter goldener Buchstabe als Ersatz.
 
+### Bewegtes Bild auf der rechten Seite
+
+Statt des Standbilds kann eine Seite ein kurzes, stummes Video zeigen. Dafür gibt es zwei optionale Felder, Pfade relativ zum Märchenordner:
+
+```json
+{
+  "page": 9,
+  "text": "Beim letzten Ton …",
+  "image_description": "Der Stern steigt in den Nachthimmel.",
+  "initial": "B",
+  "image": "page-09.jpg",
+  "video": "videos/page-09.mp4",
+  "poster": "videos/page-09-poster.jpg"
+}
+```
+
+- `video` — die Datei, zum Beispiel `videos/page-09.mp4`. Ohne dieses Feld bleibt die Seite beim Standbild `image`.
+- `poster` — das Standbild, solange das Video nicht läuft und während des Umblätterns. Am besten das erste Bild der Aufnahme. Fehlt es, nimmt das Buch `image`.
+
+Lege die Dateien in `maerchen/NN-name/videos/`. Das Video soll ohne Ton sein, H.264, im Hochformat wie die Bilder (3:4) und mit `faststart` gespeichert, damit es auf dem iPad schnell anläuft. Es läuft stumm in einer Schleife, ohne Knöpfe und ohne Vollbild. Beim Blättern siehst du das Standbild; das Video spielt erst, wenn die Doppelseite liegt, und hält an, sobald du weiterblätterst. Ist „Weniger Bewegung“ eingeschaltet, bleibt das Standbild. Blockiert das iPad das automatische Abspielen (etwa im Energiesparmodus), reicht ein Tippen auf das Bild — ein Abspielknopf erscheint nicht.
+
 Danach baut das Buch von selbst:
 
 1. Cover

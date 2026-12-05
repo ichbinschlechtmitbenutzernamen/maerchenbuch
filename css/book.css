@@ -361,13 +361,52 @@ body.book-open .page-stack {
   background: #1c140f !important;
 }
 
-.picture-page img {
+.picture-page img,
+.picture-page video {
   width: 100%;
   height: 100%;
   object-fit: cover;
   object-position: center center;
   display: block;
   pointer-events: none;
+}
+
+.picture-page video {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  opacity: 0;
+  background: #1c140f;
+}
+
+.picture-page.is-playing video {
+  opacity: 1;
+}
+
+.picture-page video::-webkit-media-controls,
+.picture-page video::-webkit-media-controls-enclosure,
+.picture-page video::-webkit-media-controls-start-playback-button,
+.picture-page video::-webkit-media-controls-overlay-play-button {
+  display: none !important;
+  -webkit-appearance: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.picture-page .video-hit {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: transparent;
+  cursor: pointer;
+}
+
+.picture-page .video-hit[hidden] {
+  display: none !important;
 }
 
 .front-page,
