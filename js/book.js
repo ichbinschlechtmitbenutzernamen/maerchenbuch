@@ -249,6 +249,8 @@
       video.setAttribute("aria-hidden", "true");
       video.tabIndex = -1;
       video.dataset.src = taleFile(tale.folder, spread.page.video);
+      video.dataset.poster = img.src;
+      video.poster = img.src;
       const hit = el("button", {
         class: "video-hit",
         type: "button",
@@ -421,6 +423,64 @@
   }
 
   const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let debugOn = /(?:\?|&)debug=1(?:&|$)/.test(location.search);
+  let debugTimer = 0;
+  let titleTaps = 0;
+  let titleTapAt = 0;
+
+  function standaloneMode() {
+    const media = window.matchMedia && window.matchMedia("(display-mode: standalone)").matches;
+    return navigator.standalone === true || media === true;
+  }
+
+  function updateDebug() {
+    let box = document.getElementById("video-debug");
+    if (!debugOn) {
+      if (box) box.hidden = true;
+      if (debugTimer) {
+        clearInterval(debugTimer);
+        debugTimer = 0;
+      }
+      return;
+    }
+    if (!box) {
+      box = document.createElement("pre");
+      box.id = "video-debug";
+      box.setAttribute("aria-live", "off");
+      document.body.appendChild(box);
+    }
+    box.hidden = false;
+    if (!debugTimer) debugTimer = setInterval(updateDebug, 400);
+    const page = openVideoPage();
+    const video = page && videoOf(page);
+    const src = video ? video.currentSrc || video.getAttribute("src") || video.dataset.src || "—" : "—";
+    const lines = [
+      "video: " + (page ? "yes" : "no"),
+      "src: " + src,
+      "readyState: " + (video ? video.readyState : "—"),
+      "networkState: " + (video ? video.networkState : "—"),
+      "paused: " + (video ? String(video.paused) : "—"),
+      "playError: " + ((video && video.dataset.playError) || "—"),
+      "reducedMotion: " + String(prefersStill()),
+      "orientation: " + (pageFlip && pageFlip.getOrientation ? pageFlip.getOrientation() : "—"),
+      "pageIndex: " + (pageFlip ? pageFlip.getCurrentPageIndex() : "—"),
+      "standalone: " + String(standaloneMode()),
+    ];
+    box.textContent = lines.join("\n");
+  }
+
+  function noteTitleTap(event) {
+    const title = event.target.closest && event.target.closest("#cover-title, .front-title");
+    if (!title) return;
+    const now = Date.now();
+    if (now - titleTapAt > 2500) titleTaps = 0;
+    titleTapAt = now;
+    titleTaps += 1;
+    if (titleTaps < 5) return;
+    titleTaps = 0;
+    debugOn = !debugOn;
+    updateDebug();
+  }
 
   function prefersStill() {
     return motionQuery.matches;
@@ -432,29 +492,65 @@
     });
   }
 
+  function gestureSlot() {
+    let slot = document.getElementById("video-gesture-slot");
+    if (slot) return slot;
+    slot = document.createElement("div");
+    slot.id = "video-gesture-slot";
+    slot.setAttribute("aria-hidden", "true");
+    document.body.appendChild(slot);
+    return slot;
+  }
+
   function videoOf(page) {
-    return page.querySelector("video");
+    const inside = page.querySelector("video.page-video");
+    if (inside) return inside;
+    const parked = gestureSlot().querySelector("video.page-video");
+    if (parked && parked._home === page) return parked;
+    return null;
+  }
+
+  function unpark(video) {
+    if (!video || !video._home || video.parentNode === video._home) return;
+    video._home.insertBefore(video, video._next || null);
   }
 
   function suspendVideos() {
     originalPicturePages().forEach(function (page) {
+      page.classList.add("is-suspended");
       page.classList.remove("is-playing");
       const video = videoOf(page);
-      if (video && !video.paused) video.pause();
+      if (!video) return;
+      video.autoplay = false;
+      video.removeAttribute("autoplay");
+      if (!video.paused) video.pause();
     });
+  }
+
+  function primeVideo(video) {
+    video.muted = true;
+    video.defaultMuted = true;
+    video.playsInline = true;
+    video.setAttribute("muted", "");
+    video.setAttribute("playsinline", "");
+    video.setAttribute("webkit-playsinline", "");
+    if (video.dataset.poster) video.poster = video.dataset.poster;
   }
 
   function ensureVideoSrc(video) {
     const src = video.dataset.src;
     if (!src || video.dataset.loaded === src) return;
+    primeVideo(video);
+    // Assigning src starts the load. An extra load() aborts a play()
+    // that WebKit has only just accepted.
     video.preload = "auto";
     video.src = src;
     video.dataset.loaded = src;
-    video.load();
   }
 
   function releaseVideo(video) {
-    if (!video.dataset.loaded) return;
+    if (!video || !video.dataset.loaded) return;
+    unpark(video);
     video.pause();
     video.removeAttribute("src");
     video.dataset.loaded = "";
@@ -468,9 +564,145 @@
     page.classList.toggle("needs-gesture", on);
   }
 
+  function spreadIndexOf(pageIndex) {
+    if (!pageFlip) return null;
+    return pageFlip.getPageCollection().getSpreadIndexByPage(Number(pageIndex));
+  }
+
   function currentSpreadIndex() {
     if (!pageFlip) return null;
-    return Math.floor(pageFlip.getCurrentPageIndex() / 2);
+    return pageFlip.getPageCollection().getCurrentSpreadIndex();
+  }
+
+  function videoPageBySpread(spreadIndex) {
+    return (
+      originalPicturePages().find(function (page) {
+        return spreadIndexOf(page.dataset.pageIndex) === spreadIndex;
+      }) || null
+    );
+  }
+
+  function openVideoPage() {
+    const here = currentSpreadIndex();
+    if (here == null) return null;
+    return videoPageBySpread(here);
+  }
+
+  function incomingVideoPage() {
+    if (!pageFlip || !pageFlip.getFlipController) return null;
+    const flip = pageFlip.getFlipController();
+    const calc = flip && flip.getCalculation && flip.getCalculation();
+    if (!calc || !calc.getDirection) return null;
+    const back = calc.getDirection() === 1;
+    const here = currentSpreadIndex();
+    if (here == null) return null;
+    return videoPageBySpread(here + (back ? -1 : 1));
+  }
+
+  function pageIsOnScreen(page) {
+    if (!page) return false;
+    const box = page.getBoundingClientRect();
+    return box.width > 2 && box.height > 2 && getComputedStyle(page).display !== "none";
+  }
+
+  function notePlayError(video, error) {
+    if (!video) return;
+    video.dataset.playError = error ? error.name + ": " + (error.message || "") : "";
+    updateDebug();
+  }
+
+  function watchPlay(attempt, page, video) {
+    if (!attempt || !attempt.then) {
+      page.classList.add("is-playing");
+      setGestureTarget(page, false);
+      notePlayError(video, null);
+      return;
+    }
+    attempt
+      .then(function () {
+        const still =
+          pageFlip &&
+          pageFlip.getState() === "read" &&
+          document.body.classList.contains("book-open") &&
+          openVideoPage() === page &&
+          !prefersStill();
+        if (!still) {
+          if (pageFlip && pageFlip.getState() !== "read") video.pause();
+          page.classList.remove("is-playing");
+          return;
+        }
+        page.classList.add("is-playing");
+        setGestureTarget(page, false);
+        notePlayError(video, null);
+        // A clip buffered while its page was display:none can report
+        // paused === false with a frozen clock until it is nudged.
+        requestAnimationFrame(function () {
+          if (video.currentTime === 0 && !video.paused && pageIsOnScreen(page)) {
+            try {
+              video.currentTime = 0.01;
+            } catch (e) {
+              /* not seekable yet */
+            }
+          }
+        });
+      })
+      .catch(function (error) {
+        notePlayError(video, error);
+        const name = error && error.name;
+        if (name === "AbortError" && video.dataset.retried !== "1") {
+          video.dataset.retried = "1";
+          const retry = function () {
+            video.removeEventListener("canplay", retry);
+            if (openVideoPage() === page && pageFlip && pageFlip.getState() === "read") {
+              startPlayback(page, false);
+            }
+          };
+          video.addEventListener("canplay", retry);
+          return;
+        }
+        page.classList.remove("is-playing");
+        page.classList.add("is-suspended");
+        if (!prefersStill() && name === "NotAllowedError") setGestureTarget(page, true);
+      });
+  }
+
+  function startPlayback(page, fromGesture) {
+    const video = videoOf(page);
+    if (!video || prefersStill()) return;
+    ensureVideoSrc(video);
+    primeVideo(video);
+    page.classList.remove("is-suspended");
+    const hidden = !pageIsOnScreen(page);
+    if (hidden && fromGesture) {
+      // The spread we are turning to is still display:none, and WebKit
+      // rejects play() there. Park the element in a real 8px box for the
+      // call, without touching StPageFlip's page styles.
+      video._home = page;
+      video._next = video.nextSibling;
+      gestureSlot().appendChild(video);
+    }
+    video.autoplay = true;
+    video.setAttribute("autoplay", "");
+    const attempt = video.play();
+    watchPlay(attempt, page, video);
+    if (fromGesture && pageFlip && pageFlip.getState() !== "read") {
+      requestAnimationFrame(function () {
+        unpark(video);
+        if (!pageFlip || pageFlip.getState() === "read") return;
+        video.pause();
+        page.classList.add("is-suspended");
+        page.classList.remove("is-playing");
+      });
+    } else {
+      unpark(video);
+    }
+  }
+
+  function gesturePlayIncoming() {
+    if (!pageFlip || prefersStill() || !document.body.classList.contains("book-open")) return;
+    const state = pageFlip.getState();
+    const page = state === "read" ? openVideoPage() : incomingVideoPage() || openVideoPage();
+    if (page) startPlayback(page, true);
   }
 
   function settleVideos() {
@@ -481,65 +713,32 @@
     originalPicturePages().forEach(function (page) {
       const video = videoOf(page);
       if (!video) return;
-      const spreadIdx = Math.floor(Number(page.dataset.pageIndex) / 2);
-      const ahead = here == null ? 99 : spreadIdx - here;
-      // Only the open spread and the next one stay loaded. Earlier and later clips are dropped.
+      const spreadIdx = spreadIndexOf(page.dataset.pageIndex);
+      const ahead = here == null || spreadIdx == null ? 99 : spreadIdx - here;
       const keep = !prefersStill() && (ahead === 0 || ahead === 1);
       if (keep) ensureVideoSrc(video);
       else releaseVideo(video);
       const shouldPlay = state === "read" && coverOpen && ahead === 0 && !prefersStill();
       if (!shouldPlay) {
+        page.classList.add("is-suspended");
         page.classList.remove("is-playing");
+        video.autoplay = false;
+        video.removeAttribute("autoplay");
         if (!video.paused) video.pause();
         return;
       }
-      video.muted = true;
-      video.defaultMuted = true;
-      video.playsInline = true;
-      const attempt = video.play();
-      if (!attempt || !attempt.then) {
-        page.classList.add("is-playing");
-        setGestureTarget(page, false);
+      if (!video.paused && page.classList.contains("is-playing") && !page.classList.contains("is-suspended")) {
         return;
       }
-      attempt
-        .then(function () {
-          const stillHere =
-            pageFlip &&
-            pageFlip.getState() === "read" &&
-            document.body.classList.contains("book-open") &&
-            Math.floor(Number(page.dataset.pageIndex) / 2) === currentSpreadIndex();
-          if (!stillHere || prefersStill()) {
-            video.pause();
-            page.classList.remove("is-playing");
-            return;
-          }
-          page.classList.add("is-playing");
-          setGestureTarget(page, false);
-        })
-        .catch(function () {
-          page.classList.remove("is-playing");
-          if (!prefersStill()) setGestureTarget(page, true);
-        });
+      video.dataset.retried = "";
+      startPlayback(page, false);
     });
+    updateDebug();
   }
 
   function playFromGesture(page) {
-    const video = videoOf(page);
-    if (!video || prefersStill()) return;
-    ensureVideoSrc(video);
-    video.muted = true;
-    video.playsInline = true;
-    const attempt = video.play();
-    if (!attempt || !attempt.then) return;
-    attempt
-      .then(function () {
-        page.classList.add("is-playing");
-        setGestureTarget(page, false);
-      })
-      .catch(function () {
-        setGestureTarget(page, true);
-      });
+    if (!page) return;
+    startPlayback(page, true);
   }
 
   function goTo(index) {
@@ -552,10 +751,8 @@
     const nextSpread = collection.getSpreadIndexByPage(target);
     if (nextSpread == null) return;
     if (Math.abs(nextSpread - currentSpread) <= 1) pageFlip.flip(target, "bottom");
-    else {
-      pageFlip.turnToPage(target);
-      settleVideos();
-    }
+    else pageFlip.turnToPage(target);
+    gesturePlayIncoming();
   }
 
   const cover = document.getElementById("cover");
@@ -694,9 +891,16 @@
         } else {
           pageFlip.flipNext(corner);
         }
+        gesturePlayIncoming();
       },
       true
     );
+    bookEl.addEventListener("touchend", function () {
+      gesturePlayIncoming();
+    });
+    bookEl.addEventListener("pointerup", function () {
+      gesturePlayIncoming();
+    });
 
     let pointerStart = null;
     bookEl.addEventListener("pointerdown", function (event) {
@@ -742,11 +946,15 @@
         event.preventDefault();
         suspendVideos();
         pageFlip.flipNext("bottom");
+        gesturePlayIncoming();
       } else if (prev) {
         event.preventDefault();
         suspendVideos();
         if (pageFlip.getCurrentPageIndex() <= 0) closeCover();
-        else pageFlip.flipPrev("bottom");
+        else {
+          pageFlip.flipPrev("bottom");
+          gesturePlayIncoming();
+        }
       }
     });
   }
@@ -820,6 +1028,7 @@
     scheduleFit();
     setTimeout(scheduleFit, 60);
     announce(0);
+    updateDebug();
 
     window.maerchenbuch = {
       pageFlip: pageFlip,
@@ -897,6 +1106,7 @@
   }
 
   bindKeys();
+  document.addEventListener("pointerup", noteTitleTap);
 
   function start() {
     if (window.innerWidth <= window.innerHeight) return;
