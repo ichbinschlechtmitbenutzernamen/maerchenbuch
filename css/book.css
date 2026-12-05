@@ -375,12 +375,14 @@ body.book-open .page-stack {
   position: absolute;
   inset: 0;
   z-index: 1;
-  opacity: 0;
   background: #1c140f;
 }
 
-.picture-page.is-playing video {
-  opacity: 1;
+/* Hidden only while the page is turning, so the curl paints the still.
+   WebKit will not start a muted video that is opacity:0 or display:none,
+   so the element stays fully visible once the spread has settled. */
+.picture-page.is-suspended video {
+  display: none !important;
 }
 
 .picture-page video::-webkit-media-controls,
@@ -406,6 +408,44 @@ body.book-open .page-stack {
 }
 
 .picture-page .video-hit[hidden] {
+  display: none !important;
+}
+
+#video-gesture-slot {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 8px;
+  height: 8px;
+  overflow: hidden;
+  opacity: 1;
+  pointer-events: none;
+  z-index: 0;
+}
+
+#video-gesture-slot video {
+  width: 8px;
+  height: 8px;
+  opacity: 1;
+}
+
+#video-debug {
+  position: fixed;
+  left: max(8px, env(safe-area-inset-left));
+  bottom: max(8px, env(safe-area-inset-bottom));
+  z-index: 80;
+  margin: 0;
+  padding: 6px 8px;
+  max-width: min(420px, 70vw);
+  background: rgba(12, 8, 6, 0.9);
+  color: #f6e7c8;
+  font: 11px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  pointer-events: none;
+  border-radius: 6px;
+}
+
+#video-debug[hidden] {
   display: none !important;
 }
 
