@@ -453,6 +453,14 @@
     video.load();
   }
 
+  function releaseVideo(video) {
+    if (!video.dataset.loaded) return;
+    video.pause();
+    video.removeAttribute("src");
+    video.dataset.loaded = "";
+    video.load();
+  }
+
   function setGestureTarget(page, on) {
     const hit = page.querySelector(".video-hit");
     if (!hit) return;
@@ -474,10 +482,12 @@
       const video = videoOf(page);
       if (!video) return;
       const spreadIdx = Math.floor(Number(page.dataset.pageIndex) / 2);
-      const distance = here == null ? 99 : Math.abs(spreadIdx - here);
-      const canLoad = !prefersStill() && distance <= 1;
-      if (canLoad) ensureVideoSrc(video);
-      const shouldPlay = state === "read" && coverOpen && distance === 0 && !prefersStill();
+      const ahead = here == null ? 99 : spreadIdx - here;
+      // Only the open spread and the next one stay loaded. Earlier and later clips are dropped.
+      const keep = !prefersStill() && (ahead === 0 || ahead === 1);
+      if (keep) ensureVideoSrc(video);
+      else releaseVideo(video);
+      const shouldPlay = state === "read" && coverOpen && ahead === 0 && !prefersStill();
       if (!shouldPlay) {
         page.classList.remove("is-playing");
         if (!video.paused) video.pause();
