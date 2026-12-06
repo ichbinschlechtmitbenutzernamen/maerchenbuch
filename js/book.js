@@ -193,16 +193,25 @@
     return page;
   }
 
+  function openingMarkLength(text) {
+    const marks = /^[\s"'«»‹›„“”‚‘’.,;:!?¡¿…()\[\]{}\u2010-\u2015\u2018-\u201F\u2039\u203A\u00AB\u00BB]+/;
+    const found = String(text || "").match(marks);
+    return found ? found[0].length : 0;
+  }
+
   function makeTextPage(tale, spread) {
     const data = spread.page;
+    const text = String(data.text || "");
     const page = sheet("text-page");
     const inner = el("div", { class: "sheet-inner story" });
     const paragraph = el("p", { class: "story-text" });
-    const originalFirst = data.text.charAt(0);
-    const initial = String(data.initial || originalFirst || "A").toUpperCase();
+    const markLength = openingMarkLength(text);
+    const letter = text.charAt(markLength);
+    const initial = String(data.initial || letter || "A").toUpperCase();
     const matches =
-      originalFirst.toLocaleLowerCase("de") === initial.toLocaleLowerCase("de");
-    const rest = matches ? data.text.slice(1) : data.text;
+      !!letter && letter.toLocaleLowerCase("de") === initial.toLocaleLowerCase("de");
+    const prefix = text.slice(0, markLength).replace(/^\s+/, "");
+    const rest = matches ? text.slice(markLength + 1) : text;
     const img = document.createElement("img");
     img.className = "dropcap";
     img.alt = "";
@@ -211,12 +220,11 @@
     img.addEventListener("error", function () {
       img.replaceWith(el("span", { class: "dropcap dropcap-fallback", text: initial }));
     });
+    const shown = el("span", { "aria-hidden": "true" });
+    if (matches && prefix) shown.append(el("span", { class: "opening-mark", text: prefix }));
+    shown.append(document.createTextNode(matches ? rest : text));
     paragraph.lang = "de";
-    paragraph.append(
-      img,
-      el("span", { class: "sr-only", text: matches ? originalFirst : "" }),
-      document.createTextNode(rest)
-    );
+    paragraph.append(img, el("span", { class: "sr-only", text: matches ? text : "" }), shown);
     inner.append(paragraph, el("span", { class: "folio", text: String(data.page) }));
     page.append(frame(), inner);
     return page;
@@ -753,6 +761,22 @@
       recordPlay(video, "skip", reason + " " + pageFlip.getState());
       return;
     }
+    // WebKit leaves a freshly assigned src at networkState NO_SOURCE until
+    // load() runs on a page that is actually on screen. play() then never
+    // settles. Wait until the clip has data, then play.
+    if (video.readyState < 2 && reason.indexOf("-buffered") === -1) {
+      recordPlay(video, "wait", reason + " buffer rs=" + video.readyState + " ns=" + video.networkState);
+      video.dataset.buffering = "1";
+      const go = function () {
+        video.dataset.buffering = "";
+        playOne(page, reason + "-buffered");
+      };
+      video.addEventListener("loadeddata", go, { once: true });
+      video.addEventListener("error", go, { once: true });
+      if (video.networkState === 0 || video.networkState === 3) video.load();
+      return;
+    }
+    video.dataset.buffering = "";
     // Play in the page. Reparenting and play() in the same turn freezes
     // the WebKit clock; the live layer is only used by the stuck-clock retry.
     video.muted = true;
@@ -815,9 +839,9 @@
       if (pageFlip.getState() !== "read") return;
       videosInVisibleSpread().forEach(function (page) {
         const video = videoOf(page);
-        if (!video) return;
-        const stuck = !video.paused && video.currentTime < 0.05;
-        if (video.paused) playOne(page, "retry-500");
+        if (!video || video.dataset.buffering === "1") return;
+        const stuck = !video.paused && (video.currentTime < 0.05 || video.readyState < 2);
+        if (video.paused || video.readyState < 2) playOne(page, "retry-500");
         else if (stuck) {
           video.pause();
           if (showLive(page)) {

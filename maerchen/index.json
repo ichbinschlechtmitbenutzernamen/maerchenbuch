@@ -2,6 +2,7 @@
   "title": "Friedas Märchenbuch",
   "cover": "01-mondstern/cover.jpg",
   "tales": [
-    "01-mondstern"
+    "01-mondstern",
+    "02-maumi"
   ]
 }
