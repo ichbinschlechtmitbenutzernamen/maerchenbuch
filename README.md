@@ -24,7 +24,9 @@ Dann im Browser `http://localhost:8080` öffnen. Das Fenster quer stellen, etwa 
 
 ## Ein neues Märchen hinzufügen
 
-1. Lege einen Ordner an: `maerchen/02-kurzname/` (zweistellige Nummer, dann ein kurzer Name).
+Im Buch liegen zwei Märchen: „Prinzessin Frieda und der verlorene Mondstern“ und „Wie Maumi zu Frieda kam“. Beide stehen im Inhaltsverzeichnis und lassen sich von dort aufschlagen.
+
+1. Lege einen Ordner an: `maerchen/03-kurzname/` (zweistellige Nummer, dann ein kurzer Name).
 2. Darin:
    - `story.json` (Aufbau siehe unten)
    - `page-01.jpg`, `page-02.jpg`, … ein Bild pro Seite, Hochformat, am besten 3:4 (zum Beispiel 864×1152)
@@ -37,12 +39,13 @@ Dann im Browser `http://localhost:8080` öffnen. Das Fenster quer stellen, etwa 
   "cover": "01-mondstern/cover.jpg",
   "tales": [
     "01-mondstern",
-    "02-kurzname"
+    "02-maumi",
+    "03-kurzname"
   ]
 }
 ```
 
-`cover` ist das Titelbild des ganzen Buches (Querformat, etwa 4:3, ohne Schrift; oben im Himmel ist Platz für den Titel). Ein Eintrag darf statt eines Strings auch ein Objekt sein: `{ "folder": "02-kurzname", "title": "Optionaler Titel" }`. Fehlt `title`, gilt der Titel aus `story.json`.
+`cover` ist das Titelbild des ganzen Buches (Querformat, etwa 4:3, ohne Schrift; oben im Himmel ist Platz für den Titel). Ein Eintrag darf statt eines Strings auch ein Objekt sein: `{ "folder": "03-kurzname", "title": "Optionaler Titel" }`. Fehlt `title`, gilt der Titel aus `story.json`.
 
 Mehr ist nicht nötig. Kein Build, keine weitere Liste im Code.
 
@@ -64,7 +67,7 @@ Mehr ist nicht nötig. Kein Build, keine weitere Liste im Code.
 }
 ```
 
-Jede Seite ist eine **Doppelseite**: links der Text, rechts das Bild. Der erste Buchstabe des Textes wird durch `initials/{BUCHSTABE}.jpg` ersetzt und fließt als Drop Cap in den Absatz. Fehlt die Datei, erscheint ein schlichter goldener Buchstabe als Ersatz.
+Jede Seite ist eine **Doppelseite**: links der Text, rechts das Bild. Der erste Buchstabe des Textes wird durch `initials/{BUCHSTABE}.jpg` ersetzt und fließt als Drop Cap in den Absatz. Beginnt der Satz mit einem Anführungszeichen oder einem Satzzeichen, bleibt dieses Zeichen in der Zeile stehen, und die Initiale nimmt den nächsten Buchstaben. Aus „Heute …“ wird so das H als Initiale und daneben „eute …“. Der Buchstabe erscheint nicht doppelt. Fehlt die Datei, erscheint ein schlichter goldener Buchstabe als Ersatz.
 
 ### Bewegtes Bild auf der rechten Seite
 

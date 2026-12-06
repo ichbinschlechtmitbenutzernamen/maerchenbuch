@@ -722,6 +722,13 @@ body.book-open .page-stack {
   shape-outside: margin-box;
 }
 
+.opening-mark {
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: 1.22em;
+  line-height: 1;
+}
+
 .dropcap-fallback {
   display: flex;
   align-items: center;
