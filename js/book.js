@@ -230,7 +230,7 @@
     return page;
   }
 
-  function makePicturePage(tale, spread) {
+  function makePicturePage(tale, spread, taleIndex) {
     const page = el("div", { class: "page picture-page", "data-density": "soft" });
     page._bookOriginal = true;
     page.dataset.pageIndex = String(spread.imageIndex);
@@ -246,36 +246,20 @@
     });
     page.append(img);
     if (spread.page.video) {
-      const video = document.createElement("video");
-      video.className = "page-video";
-      video.muted = true;
-      video.defaultMuted = true;
-      video.playsInline = true;
-      video.loop = true;
-      video.controls = false;
-      video.preload = "none";
-      video.autoplay = false;
-      video.disablePictureInPicture = true;
-      video.setAttribute("muted", "");
-      video.setAttribute("playsinline", "");
-      video.setAttribute("webkit-playsinline", "");
-      video.setAttribute("preload", "none");
-      video.setAttribute("disablepictureinpicture", "");
-      video.setAttribute("disableremoteplayback", "");
-      video.setAttribute("controlslist", "nodownload nofullscreen noremoteplayback");
-      video.setAttribute("aria-hidden", "true");
-      video.tabIndex = -1;
-      video.dataset.src = taleFile(tale.folder, spread.page.video);
-      video.dataset.poster = img.src;
-      video.poster = img.src;
+      // The clip is mounted later, and only for the open spread plus the
+      // next one. iOS Safari plays the earliest <video> elements and never
+      // delivers data for later ones, so a tag per page leaves tale 2 still.
+      page.dataset.videoSrc = taleFile(tale.folder, spread.page.video);
+      page.dataset.posterSrc = img.src;
+      page.dataset.story = "t" + (taleIndex + 1) + "p" + spread.page.page;
+      page.classList.add("has-video");
       const hit = el("button", {
         class: "video-hit",
         type: "button",
         "aria-label": "Bild bewegen",
       });
       hit.hidden = true;
-      page.classList.add("has-video");
-      page.append(video, hit);
+      page.append(hit);
     }
     return page;
   }
@@ -355,12 +339,12 @@
       else pages.push(makeFiller());
     }
 
-    taleMeta.forEach(function (tale) {
+    taleMeta.forEach(function (tale, taleIndex) {
       pages.push(makeTitleLeft(bookTitle));
       pages.push(makeTitleRight(tale.title));
       tale.spreads.forEach(function (spread) {
         pages.push(makeTextPage(tale, spread));
-        pages.push(makePicturePage(tale, spread));
+        pages.push(makePicturePage(tale, spread, taleIndex));
       });
       pages.push(makeEndLeft(tale));
       pages.push(makeEndRight());
@@ -456,22 +440,47 @@
   }
 
   function storyTag(page) {
-    const idx = Number(page.dataset.pageIndex);
-    if (model) {
+    if (page && page.dataset.story) return page.dataset.story;
+    const idx = page ? Number(page.dataset.pageIndex) : NaN;
+    if (model && page) {
       for (let t = 0; t < model.taleMeta.length; t += 1) {
         const spreads = model.taleMeta[t].spreads;
         for (let s = 0; s < spreads.length; s += 1) {
-          if (spreads[s].imageIndex === idx) return "p" + spreads[s].page.page;
+          if (spreads[s].imageIndex === idx) return "t" + (t + 1) + "p" + spreads[s].page.page;
         }
       }
     }
     return "idx" + idx;
   }
 
-  function cssBits(node) {
-    if (!node) return "—";
-    const cs = getComputedStyle(node);
-    return "d=" + cs.display + " vis=" + cs.visibility + " op=" + cs.opacity + " z=" + cs.zIndex;
+  function videoLine(page, current) {
+    const video = videoOf(page);
+    const tag = storyTag(page);
+    const file = ((video && (video.currentSrc || video.dataset.src)) || page.dataset.videoSrc || "")
+      .split("/")
+      .pop();
+    if (!video) return (current ? "NOW " : "") + tag + " idx" + page.dataset.pageIndex + " (no element)";
+    const time = video.currentTime || 0;
+    const prev = lastTimes[tag];
+    if (current && !video.paused && typeof prev === "number" && time > prev + 0.01) videoLine.advancing = true;
+    lastTimes[tag] = time;
+    return (
+      (current ? "NOW " : "") +
+      tag +
+      " idx" +
+      page.dataset.pageIndex +
+      " " +
+      (video.paused ? "paused" : "PLAY") +
+      " t=" +
+      time.toFixed(2) +
+      " rs=" +
+      video.readyState +
+      " ns=" +
+      video.networkState +
+      " " +
+      (file || "—") +
+      (video.dataset.playError ? " err=" + video.dataset.playError : "")
+    );
   }
 
   function updateDebug() {
@@ -490,69 +499,68 @@
       document.body.appendChild(box);
     }
     box.hidden = false;
+    if (!box.dataset.bound) {
+      box.dataset.bound = "1";
+      box.addEventListener("click", function () {
+        box.classList.toggle("is-open");
+        updateDebug();
+      });
+    }
     if (!debugTimer) debugTimer = setInterval(updateDebug, 400);
     const pages = originalPicturePages();
-    let advancing = false;
-    const lines = ["build " + bookVersion()];
+    const visible = videosInVisibleSpread();
+    const now = [];
+    const rest = [];
+    pages.forEach(function (page) {
+      (visible.indexOf(page) !== -1 ? now : rest).push(page);
+    });
+    videoLine.advancing = false;
+    const lines = [];
     lines.push(
-      "pageIndex " +
+      "build " +
+        bookVersion() +
+        "  page " +
         (pageFlip ? pageFlip.getCurrentPageIndex() : "—") +
         " " +
         (pageFlip && pageFlip.getOrientation ? pageFlip.getOrientation() : "—") +
         " spread " +
         (pageFlip ? currentSpreadIndex() : "—")
     );
-    lines.push("reducedMotion " + String(prefersStill()) + " standalone " + String(standaloneMode()));
-    lines.push("plays " + playCount);
-    if (!pages.length) lines.push("videos: none yet");
-    pages.forEach(function (page) {
-      const video = videoOf(page);
-      const img = page.querySelector("img.poster");
-      const tag = storyTag(page);
-      const time = video ? video.currentTime : 0;
-      const prev = lastTimes[tag];
-      if (video && !video.paused && typeof prev === "number" && time > prev + 0.01) advancing = true;
-      lastTimes[tag] = time;
-      const here = videosInVisibleSpread().indexOf(page) !== -1 ? "*" : "";
-      lines.push(
-        here +
-          tag +
-          " idx" +
-          page.dataset.pageIndex +
-          " t=" +
-          (video ? time.toFixed(2) : "—") +
-          " paused=" +
-          (video ? String(video.paused) : "—") +
-          " rs=" +
-          (video ? video.readyState : "—") +
-          " ns=" +
-          (video ? video.networkState : "—")
-      );
-      lines.push("  src " + (video && (video.currentSrc || video.dataset.src) ? (video.currentSrc || video.dataset.src).split("/").slice(-1)[0] : "—"));
-      lines.push("  err " + ((video && video.dataset.playError) || "—"));
-      const box = video ? video.getBoundingClientRect() : null;
-      lines.push(
-        "  video " +
-          cssBits(video) +
-          " parent=" +
-          (video && video.parentElement ? video.parentElement.id || video.parentElement.className : "—") +
-          " box=" +
-          (box ? Math.round(box.width) + "x" + Math.round(box.height) : "—")
-      );
-      lines.push("  img " + cssBits(img));
+    lines.push(
+      "motion " +
+        String(prefersStill()) +
+        "  standalone " +
+        String(standaloneMode()) +
+        "  plays " +
+        playCount +
+        "  videos " +
+        document.querySelectorAll("video.page-video").length
+    );
+    if (!now.length) lines.push("NOW — no clip on this spread");
+    now.forEach(function (page) {
+      lines.push(videoLine(page, true));
     });
-    if (playLog.length) lines.push(playLog.join("\n"));
+    if (playLog.length) lines.push(playLog.slice(-4).join("\n"));
+    if (box.classList.contains("is-open")) {
+      rest.forEach(function (page) {
+        lines.push(videoLine(page, false));
+      });
+    } else if (rest.length) lines.push("+" + rest.length + " more — tap");
+    const scroll = box.scrollTop;
     box.textContent = "";
     const dot = document.createElement("span");
-    dot.className = "dot" + (advancing ? " is-on" : "");
+    dot.className = "dot" + (videoLine.advancing ? " is-on" : "");
     box.appendChild(dot);
     box.appendChild(document.createTextNode(lines.join("\n")));
+    box.scrollTop = scroll;
   }
 
   function recordPlay(video, phase, detail) {
     playCount += 1;
+    const home = video && (video._home || (video.closest && video.closest(".picture-page")));
+    const tag = home ? storyTag(home) : "?";
     const name = video && video.dataset.src ? video.dataset.src.split("/").slice(-1)[0] : "?";
-    const line = "#" + playCount + " " + phase + " " + name + " " + detail;
+    const line = "#" + playCount + " " + phase + " " + tag + " " + name + " " + detail;
     playLog.push(line);
     if (playLog.length > 8) playLog.shift();
     if (video) video.dataset.playError = phase === "resolved" ? "" : detail;
@@ -593,6 +601,7 @@
   }
 
   function videoOf(page) {
+    if (!page) return null;
     const inside = page.querySelector("video.page-video");
     if (inside) return inside;
     const outside = document.querySelectorAll("#live-video video.page-video, #video-gesture-slot video.page-video");
@@ -600,6 +609,53 @@
       if (outside[i]._home === page) return outside[i];
     }
     return null;
+  }
+
+  function mountedVideos() {
+    return Array.prototype.slice.call(document.querySelectorAll("video.page-video"));
+  }
+
+  function createVideoElement(page) {
+    const video = document.createElement("video");
+    video.className = "page-video";
+    video.muted = true;
+    video.defaultMuted = true;
+    video.playsInline = true;
+    video.loop = true;
+    video.controls = false;
+    video.preload = "none";
+    video.autoplay = false;
+    video.disablePictureInPicture = true;
+    video.setAttribute("muted", "");
+    video.setAttribute("playsinline", "");
+    video.setAttribute("webkit-playsinline", "");
+    video.setAttribute("preload", "none");
+    video.setAttribute("disablepictureinpicture", "");
+    video.setAttribute("disableremoteplayback", "");
+    video.setAttribute("controlslist", "nodownload nofullscreen noremoteplayback");
+    video.setAttribute("aria-hidden", "true");
+    video.tabIndex = -1;
+    video.dataset.src = page.dataset.videoSrc || "";
+    video.dataset.poster = page.dataset.posterSrc || "";
+    video._home = page;
+    const hit = page.querySelector(".video-hit");
+    video._next = hit || null;
+    if (hit) page.insertBefore(video, hit);
+    else page.appendChild(video);
+    return video;
+  }
+
+  function videoFor(page) {
+    const existing = videoOf(page);
+    if (existing) return existing;
+    const mounted = mountedVideos();
+    if (mounted.length >= 2) {
+      const spare = mounted.filter(function (video) {
+        return video._home !== page;
+      })[0];
+      if (spare) releaseVideo(spare);
+    }
+    return createVideoElement(page);
   }
 
   function unpark(video) {
@@ -645,12 +701,12 @@
   }
 
   function releaseVideo(video) {
-    if (!video || !video.dataset.loaded) return;
-    unpark(video);
+    if (!video) return;
     video.pause();
     video.removeAttribute("src");
     video.dataset.loaded = "";
-    video.load();
+    video._home = null;
+    if (video.parentNode) video.parentNode.removeChild(video);
   }
 
   function setGestureTarget(page, on) {
@@ -751,34 +807,16 @@
   }
 
   function playOne(page, reason) {
-    const video = videoOf(page);
-    if (!video || prefersStill()) return;
+    if (!page || prefersStill() || !page.dataset.videoSrc) return;
+    if (pageFlip && pageFlip.getState() !== "read") return;
+    if (videosInVisibleSpread().indexOf(page) === -1) return;
+    const video = videoFor(page);
+    if (!video) return;
     ensureVideoSrc(video);
     primeVideo(video);
     page.classList.remove("is-suspended");
-    if (pageFlip && pageFlip.getState() !== "read") {
-      page.classList.add("is-suspended");
-      recordPlay(video, "skip", reason + " " + pageFlip.getState());
-      return;
-    }
-    // WebKit leaves a freshly assigned src at networkState NO_SOURCE until
-    // load() runs on a page that is actually on screen. play() then never
-    // settles. Wait until the clip has data, then play.
-    if (video.readyState < 2 && reason.indexOf("-buffered") === -1) {
-      recordPlay(video, "wait", reason + " buffer rs=" + video.readyState + " ns=" + video.networkState);
-      video.dataset.buffering = "1";
-      const go = function () {
-        video.dataset.buffering = "";
-        playOne(page, reason + "-buffered");
-      };
-      video.addEventListener("loadeddata", go, { once: true });
-      video.addEventListener("error", go, { once: true });
-      if (video.networkState === 0 || video.networkState === 3) video.load();
-      return;
-    }
-    video.dataset.buffering = "";
-    // Play in the page. Reparenting and play() in the same turn freezes
-    // the WebKit clock; the live layer is only used by the stuck-clock retry.
+    // Call play() even when readyState is still 0. Waiting for loadeddata
+    // never returned on the iPad for the later clips, so play() was skipped.
     video.muted = true;
     video.defaultMuted = true;
     video.playsInline = true;
@@ -839,7 +877,10 @@
       if (pageFlip.getState() !== "read") return;
       videosInVisibleSpread().forEach(function (page) {
         const video = videoOf(page);
-        if (!video || video.dataset.buffering === "1") return;
+        if (!video) {
+          playOne(page, "retry-500");
+          return;
+        }
         const stuck = !video.paused && (video.currentTime < 0.05 || video.readyState < 2);
         if (video.paused || video.readyState < 2) playOne(page, "retry-500");
         else if (stuck) {
@@ -867,20 +908,21 @@
   function settleVideos() {
     if (!pageFlip) return;
     const here = currentSpreadIndex();
+    const keep = [];
     originalPicturePages().forEach(function (page) {
-      const video = videoOf(page);
-      if (!video) return;
       const spreadIdx = spreadIndexOf(page.dataset.pageIndex);
       const ahead = here == null || spreadIdx == null ? 99 : spreadIdx - here;
-      const keep = !prefersStill() && (ahead === 0 || ahead === 1);
-      if (keep) ensureVideoSrc(video);
-      else releaseVideo(video);
+      if (!prefersStill() && (ahead === 0 || ahead === 1)) keep.push(page);
+      else releaseVideo(videoOf(page));
     });
     if (pageFlip.getState() !== "read") {
       hideLive();
       updateDebug();
       return;
     }
+    keep.forEach(function (page) {
+      ensureVideoSrc(videoFor(page));
+    });
     playVisible("settle");
   }
 

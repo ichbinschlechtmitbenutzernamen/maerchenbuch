@@ -90,7 +90,7 @@ Statt des Standbilds kann eine Seite ein kurzes, stummes Video zeigen. Dafür gi
 
 Lege die Dateien in `maerchen/NN-name/videos/`. Das Video soll ohne Ton sein, H.264, im Hochformat wie die Bilder (3:4) und mit `faststart` gespeichert, damit es auf dem iPad schnell anläuft. Es läuft stumm in einer Schleife, ohne Knöpfe und ohne Vollbild. Beim Blättern siehst du das Standbild; das Video spielt erst, wenn die Doppelseite liegt, und hält an, sobald du weiterblätterst. Es läuft immer nur das Video der offen liegenden Seite. Vorgeladen wird nur das Video der nächsten Doppelseite, die übrigen bleiben ungeladen. Ist „Weniger Bewegung“ eingeschaltet, bleibt das Standbild. Blockiert das iPad das automatische Abspielen (etwa im Energiesparmodus), reicht ein Tippen auf das Bild — ein Abspielknopf erscheint nicht.
 
-Zum Nachsehen auf dem Gerät: `?debug=1` an die Adresse hängen, den Titel „Friedas Märchenbuch“ gedrückt halten, oder fünfmal darauf tippen. Die Anzeige bleibt über dem Buch und nennt die Build-Nummer, jeden Film und jeden `play()`-Versuch. Umblättern per Tippen geht nur am äußeren Seitenrand; auf dem Bild selbst tippen blättert nicht.
+Zum Nachsehen auf dem Gerät: `?debug=1` an die Adresse hängen, den Titel „Friedas Märchenbuch“ gedrückt halten, oder fünfmal darauf tippen. Die Anzeige bleibt über dem Buch, nennt die Build-Nummer und zuerst den Film der offenen Seite (`t2p1` ist Seite 1 von Märchen 2). Ein Tipp auf die Anzeige klappt die übrigen Filme auf. Es liegen immer nur der offene Film und der der nächsten Doppelseite als Video-Element im Dokument. Umblättern per Tippen geht nur am äußeren Seitenrand; auf dem Bild selbst tippen blättert nicht.
 
 Danach baut das Buch von selbst:
 
